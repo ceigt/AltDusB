@@ -3,7 +3,7 @@
 use super::{
     Lifetime,
     configfs::{Layout, Stage},
-    functionfs, monitor,
+    functionfs, monitor, retry,
 };
 use crate::{
     config::DATA_DIR,
@@ -252,7 +252,13 @@ fn session(
     if stage == Stage::Live {
         layout.detach()?;
         lease.mark(true)?;
-        settle();
+        // Leave a complete two-second host scan between the MTP-only and
+        // composite descriptors, even when the gadget keeps its VID/PID.
+        if lifetime == Lifetime::Runtime {
+            thread::sleep(retry::LIVE_DETACH);
+        } else {
+            settle();
+        }
     }
     if stage == Stage::Early {
         monitor::free(layout)?;
@@ -266,10 +272,15 @@ fn session(
         lease.mark(false)?;
     }
     log(&format!("{stage:?} interface attached"));
+    let mut reset_reported = false;
     let mut verified = false;
     let mut bound = stage != Stage::Join;
     while allowed(lifetime)? && layout.owns(stage) {
         output(&mut reader, &mut text)?;
+        if !reset_reported && text.contains("USB reset before first packet") {
+            log("host reset during enumeration; keeping interface attached");
+            reset_reported = true;
+        }
         if !verified && text.lines().any(|l| l == "verified") {
             verified = true;
             log("paired USB host connected");
@@ -395,7 +406,6 @@ pub(super) fn run(mode: Lifetime, log: impl Fn(&str)) -> Result<()> {
                 continue;
             }
             log(&format!("{stage:?}: {}", layout.description()));
-            let start = Instant::now();
             let verified = match session(&layout, stage, mode, &lock, &log) {
                 Ok(value) => value,
                 Err(e) => {
@@ -410,23 +420,38 @@ pub(super) fn run(mode: Lifetime, log: impl Fn(&str)) -> Result<()> {
                 early_done = true;
                 continue;
             }
-            if !verified {
-                log("waiting for USB disconnect or a configuration change");
-                while !stopped()
-                    && monitor::configured(&layout)
-                    && monitor::native_idle()
-                    && layout.check(stage).is_ok()
-                {
-                    thread::sleep(Duration::from_millis(250));
-                }
+            if verified {
+                failures = 0;
+                continue;
             }
-            failures = if start.elapsed() >= Duration::from_secs(30) {
-                0
+            failures += 1;
+            let released = Instant::now();
+            let mut offline = None;
+            let delay = Duration::from_secs(2 * u64::from(failures));
+            if failures >= retry::MAX_ATTEMPTS {
+                log("retry limit reached; waiting for unplug or configuration change");
             } else {
-                (failures + 1).min(5)
-            };
-            for _ in 0..(1 << failures) {
+                log(&format!("USB attempt {failures} failed; cooling down"));
+            }
+            loop {
                 if stopped() {
+                    return Ok(());
+                }
+                if !monitor::native_idle() || layout.check(stage).is_err() {
+                    failures = 0;
+                    break;
+                }
+                if monitor::configured(&layout) {
+                    offline = None;
+                } else {
+                    let since = offline.get_or_insert_with(Instant::now);
+                    if retry::unplugged(released.elapsed(), since.elapsed()) {
+                        failures = 0;
+                        break;
+                    }
+                }
+                if failures < retry::MAX_ATTEMPTS && offline.is_none() && released.elapsed() >= delay
+                {
                     break;
                 }
                 thread::sleep(Duration::from_millis(250));

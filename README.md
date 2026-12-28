@@ -1,5 +1,20 @@
 # AltDusB
 
+### ceigt USB compatibility build
+
+This fork targets Android USB gadgets passed through to a Windows guest.
+In Always mode after boot, the controller waits 2.4 seconds before rebinding
+a live gadget. Brief OUT endpoint resets may be retried only before the first
+nonempty transfer, within the existing authentication deadline. After three
+unsuccessful interface attempts the controller waits for a sustained unplug
+or configuration change. If the limit is reached, unplug for at least five
+seconds before connecting again. Pairing, host authorization, native debugging
+priority and the boot-only rescue path are unchanged.
+
+GitHub Actions runs Linux tests and packages the ARM64 module. Extract the
+module ZIP from the Actions artifact and verify its adjacent SHA-256 file
+before installation. Keep the original module ZIP for rollback.
+
 AltDusB is a standalone ADB daemon for KernelSU with **USB rescue**, local-network TCP, guest-to-host `vsock`, and Unix domain socket support. TCP, vsock, and Unix connections use TLS 1.3.
 
 Connect with the standard `adb` client and manage pairing, ports, interfaces, and permissions from the KernelSU WebUI. System `adbd` and its existing keys are left untouched.

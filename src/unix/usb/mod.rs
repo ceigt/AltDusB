@@ -6,6 +6,7 @@ mod functionfs;
 mod lifecycle;
 mod manager;
 mod monitor;
+mod retry;
 mod transport;
 
 pub(crate) use manager::Manager;
@@ -294,11 +295,31 @@ pub fn run(lifetime: Lifetime, early: bool) -> Result<()> {
     drop(input);
     drop(output);
     // A zero-length OUT transfer terminates some host writes. It is not EOF.
+    let live = !early && lifetime == Lifetime::Runtime;
     thread::spawn(move || {
         let mut buf = vec![0; CHUNK];
-        while let Ok(n) = rx.read(&mut buf) {
-            if n > 0 && writer.write_all(&buf[..n]).is_err() {
-                break;
+        let mut startup = retry::Startup::default();
+        let mut reported = false;
+        loop {
+            match rx.read(&mut buf) {
+                Ok(n) => {
+                    startup.received(n);
+                    if n > 0 && writer.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) if live && startup.retry(&e) => {
+                    if !reported {
+                        eprintln!("USB reset before first packet: {e}");
+                        reported = true;
+                    }
+                    thread::sleep(retry::RETRY_INTERVAL);
+                }
+                Err(e) => {
+                    eprintln!("USB OUT stopped: {e}");
+                    break;
+                }
             }
         }
     });
