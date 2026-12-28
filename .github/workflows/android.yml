@@ -1,0 +1,54 @@
+name: Android ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths-ignore: ['**.md', '.github/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - run: python3 scripts/fetch-deps.py
+      - run: cargo test --locked --target x86_64-unknown-linux-gnu --all-targets
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install build tools
+        run: |
+          rustup show active-toolchain
+          npm install --global pnpm@10
+          ndk=29.0.14206865
+          if [[ ! -d "$ANDROID_HOME/ndk/$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --target x86_64-unknown-linux-gnu --version 4.1.2 --locked
+      - name: Compile and package KernelSU module
+        run: |
+          python3 scripts/build.py
+          pnpm --dir webui run test
+          cd dist
+          sha256sum --check *.zip.sha256
+          sha256sum *.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AltDusB-arm64
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: error
