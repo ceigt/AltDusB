@@ -1,5 +1,10 @@
 const english = {
   backend: 'Backend',
+  usb_waiting: 'Waiting',
+  usb_attached: 'Interface attached',
+  usb_verified: 'Host authenticated',
+  usb_recovering: 'Retry pending',
+  usb_limited: 'Retry limit reached — unplug for 5 s or change USB mode',
   usb_off: 'Off',
   usb_boot: 'Boot only',
   usb_always: 'Always',
@@ -80,6 +85,11 @@ export const messages = {
   en: english,
   'zh-CN': {
     backend: '传输后端',
+    usb_waiting: '等待连接',
+    usb_attached: '接口已挂载',
+    usb_verified: '电脑已认证',
+    usb_recovering: '等待重试',
+    usb_limited: '已达重试上限，请拔线 5 秒或切换 USB 模式',
     usb_off: '关闭',
     usb_boot: '仅开机',
     usb_always: '永久',

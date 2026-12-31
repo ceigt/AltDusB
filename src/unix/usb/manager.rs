@@ -47,6 +47,9 @@ pub(crate) struct Manager {
     running: Option<(Child, OwnedFd)>,
 }
 impl Manager {
+    pub fn active(&self) -> bool {
+        self.running.is_some()
+    }
     fn stop(&mut self) {
         if let Some((mut child, _fd)) = self.running.take()
             && matches!(child.try_wait(), Ok(None))
@@ -79,6 +82,7 @@ impl Manager {
         let mode = if paired { requested } else { UsbMode::Off };
         if self.mode != mode {
             self.stop();
+            log("state:waiting");
             self.mode = mode;
             if mode == UsbMode::Off {
                 if !waiting {

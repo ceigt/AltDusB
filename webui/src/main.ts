@@ -37,6 +37,7 @@ type Status = {
   root: boolean;
   config: Config;
   hosts: Host[];
+  usb_state?: 'off' | 'waiting' | 'attached' | 'verified' | 'recovering' | 'limited';
   connections: number;
   endpoints: string[];
   interfaces?: InterfaceInfo[];
@@ -677,6 +678,7 @@ function render(status: Status) {
     reasonNode.hidden = true;
   }
 
+  get('usb-state').textContent = t(`usb_${status.usb_state ?? 'waiting'}`);
   get('connections').textContent = String(status.connections);
   get('host-count').textContent = String(status.hosts.length);
   get('paired-count').hidden = direct;

@@ -94,6 +94,7 @@ struct Daemon {
     root: bool,
     state: String,
     reason: String,
+    usb_state: &'static str,
     logs: VecDeque<Value>,
     epoch: u64,
     quit: bool,
@@ -138,6 +139,7 @@ impl Daemon {
             "root": self.root,
             "config": self.store.config,
             "hosts": self.store.hosts,
+            "usb_state": self.usb_state,
             "connections": self.transports.len(),
             "endpoints": endpoints,
             "interfaces": interfaces,
@@ -637,6 +639,7 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
         root: false,
         state: "starting".into(),
         reason: String::new(),
+        usb_state: "waiting",
         logs: VecDeque::new(),
         epoch: 0,
         quit: false,
@@ -739,9 +742,19 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
                     config::UsbMode::Off
                 };
                 if let Err(error) = usb.update(mode, !d.store.hosts.is_empty(), |message| {
-                    d.log(&format!("USB: {message}"))
+                    if let Some(state) = super::usb::state_event(message) {
+                        d.usb_state = state;
+                    } else {
+                        d.log(&format!("USB: {message}"));
+                    }
                 }) {
+                    d.usb_state = "waiting";
                     d.log(&format!("USB: {error:#}"));
+                }
+                if mode == config::UsbMode::Off {
+                    d.usb_state = "off";
+                } else if !usb.active() {
+                    d.usb_state = "waiting";
                 }
             }
             if !d.store.config.enabled {

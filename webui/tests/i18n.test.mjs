@@ -3,6 +3,16 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { messages, preference, resolveLocale, translate, translateBackend } from '../src/i18n.ts';
 
+test('USB diagnostics separate attachment, authentication and recovery', () => {
+  for (const lang of ['en', 'zh-CN']) {
+    const values = ['waiting', 'attached', 'verified', 'recovering', 'limited'].map(
+      (state) => messages[lang][`usb_${state}`],
+    );
+    assert.ok(values.every(Boolean));
+    assert.equal(new Set(values).size, values.length);
+  }
+});
+
 test('system language matching, unsupported languages and explicit overrides', () => {
   assert.equal(resolveLocale('auto', ['zh-Hans-CN', 'en-US']), 'zh-CN');
   assert.equal(resolveLocale('auto', ['zh_TW']), 'zh-CN');

@@ -2,6 +2,20 @@
 
 ### ceigt USB compatibility build
 
+`0.4.1-usb.2`: after authentication in Always mode, a single outstanding
+USB IN write blocked for 12 seconds ends that session. Idle reads are not
+failures. Recovery uses the existing guarded teardown, cooldown and three-attempt
+limit. Commands and transfers are never replayed: reopen the shell and check
+partial files yourself. An unplug or silent receive-only stall cannot always
+be inferred from an idle endpoint. Diagnostics shows the `usb_state` separately
+from network sessions. “Host authenticated” does not guarantee ongoing traffic.
+
+If a charging/MTP composite stalls under USB passthrough, try MIDI on the
+phone as an alternative. The module never switches the Android USB mode.
+Use `adb -d shell id` to check the wired path after waiting at least one minute;
+also verify a long shell, idle wake and a push/pull checksum roundtrip.
+
+
 This fork targets Android USB gadgets passed through to a Windows guest.
 In Always mode after boot, the controller waits 2.4 seconds before rebinding
 a live gadget. Brief OUT endpoint resets may be retried only before the first

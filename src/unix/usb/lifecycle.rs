@@ -271,6 +271,7 @@ fn session(
     if lease.pending {
         lease.mark(false)?;
     }
+    log("state:attached");
     log(&format!("{stage:?} interface attached"));
     let mut reset_reported = false;
     let mut verified = false;
@@ -283,6 +284,7 @@ fn session(
         }
         if !verified && text.lines().any(|l| l == "verified") {
             verified = true;
+            log("state:verified");
             log("paired USB host connected");
         }
         if let Some(status) = lease.endpoint.as_mut().unwrap().try_wait()? {
@@ -316,6 +318,12 @@ fn session(
     }
     lease.cleanup()?;
     log(&format!("{stage:?} interface released"));
+    // Drain final diagnostics even if the endpoint exited between polls.
+    output(&mut reader, &mut text)?;
+    if text.lines().any(|line| line == "tx-stall") {
+        log("USB IN stalled; re-enumerating with bounded retries");
+        return Ok(false);
+    }
     Ok(verified)
 }
 
@@ -406,6 +414,7 @@ pub(super) fn run(mode: Lifetime, log: impl Fn(&str)) -> Result<()> {
                 continue;
             }
             log(&format!("{stage:?}: {}", layout.description()));
+            log("state:waiting");
             let verified = match session(&layout, stage, mode, &lock, &log) {
                 Ok(value) => value,
                 Err(e) => {
@@ -413,6 +422,7 @@ pub(super) fn run(mode: Lifetime, log: impl Fn(&str)) -> Result<()> {
                     false
                 }
             };
+            log("state:waiting");
             if boot {
                 if stage != Stage::Early {
                     break;
@@ -429,8 +439,10 @@ pub(super) fn run(mode: Lifetime, log: impl Fn(&str)) -> Result<()> {
             let mut offline = None;
             let delay = Duration::from_secs(2 * u64::from(failures));
             if failures >= retry::MAX_ATTEMPTS {
+                log("state:limited");
                 log("retry limit reached; waiting for unplug or configuration change");
             } else {
+                log("state:recovering");
                 log(&format!("USB attempt {failures} failed; cooling down"));
             }
             loop {
@@ -456,6 +468,7 @@ pub(super) fn run(mode: Lifetime, log: impl Fn(&str)) -> Result<()> {
                 }
                 thread::sleep(Duration::from_millis(250));
             }
+            log("state:waiting");
         }
         thread::sleep(if boot {
             SHORT

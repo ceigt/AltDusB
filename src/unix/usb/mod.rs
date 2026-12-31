@@ -6,8 +6,20 @@ mod functionfs;
 mod lifecycle;
 mod manager;
 mod monitor;
+mod progress;
 mod retry;
 mod transport;
+
+pub(super) fn state_event(message: &str) -> Option<&'static str> {
+    match message {
+        "state:waiting" => Some("waiting"),
+        "state:attached" => Some("attached"),
+        "state:verified" => Some("verified"),
+        "state:recovering" => Some("recovering"),
+        "state:limited" => Some("limited"),
+        _ => None,
+    }
+}
 
 pub(crate) use manager::Manager;
 pub use manager::managed;
@@ -199,7 +211,7 @@ impl Supervisor {
         }
         Ok((String::new(), vec![]))
     }
-    fn supervise(&mut self, control: OwnedFd) -> Result<()> {
+    fn supervise(&mut self, control: OwnedFd, tx: &progress::Progress) -> Result<()> {
         let mut tick = Instant::now();
         let start = tick;
         loop {
@@ -211,6 +223,12 @@ impl Supervisor {
                 .retain_mut(|c| !matches!(c.try_wait(), Ok(Some(_))));
             if tick.elapsed() >= Duration::from_millis(500) {
                 self.check()?;
+                if self.peer.is_some()
+                    && let Some(len) = tx.stalled(Instant::now())
+                {
+                    println!("tx-stall");
+                    bail!("USB IN blocked for >=12s ({len} bytes); ending session");
+                }
                 ensure!(
                     self.peer.is_some() || start.elapsed() < Duration::from_secs(10),
                     "USB authentication timeout"
@@ -323,16 +341,29 @@ pub fn run(lifetime: Lifetime, early: bool) -> Result<()> {
             }
         }
     });
+    let progress = std::sync::Arc::new(progress::Progress::default());
+    let tx_progress = progress.clone();
     thread::spawn(move || {
         let mut reader = File::from(reader);
         let mut buf = vec![0; CHUNK];
         while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 || transfer(&mut tx, &buf[..n]).is_err() {
+            if n == 0 {
+                break;
+            }
+            if live {
+                tx_progress.start(n);
+            }
+            let result = transfer(&mut tx, &buf[..n]);
+            if live {
+                tx_progress.finish();
+            }
+            if let Err(error) = result {
+                eprintln!("USB IN failed ({n} bytes): {error}");
                 break;
             }
         }
     });
-    supervisor.supervise(parent)
+    supervisor.supervise(parent, &progress)
 }
 
 #[cfg(test)]
