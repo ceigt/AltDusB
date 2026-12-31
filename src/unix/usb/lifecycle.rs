@@ -197,6 +197,19 @@ fn output(reader: &mut UnixStream, text: &mut String) -> Result<()> {
     Ok(())
 }
 
+// A FunctionFS write can keep the process alive during exit until the owner
+// unbinds the gadget. Do not use try_wait() as the only recovery signal.
+fn stalled(text: &str) -> bool {
+    text.split_inclusive('\n').any(|line| line == "tx-stall\n")
+}
+
+#[test]
+fn stall_signal_requires_a_complete_private_line() {
+    assert!(!stalled("verified\ntx-stall"));
+    assert!(!stalled("error: tx-stall\n"));
+    assert!(stalled("verified\ntx-stall\nmore"));
+}
+
 fn allowed(lifetime: Lifetime) -> Result<bool> {
     Ok(!stopped()
         && monitor::native_idle()
@@ -287,6 +300,11 @@ fn session(
             log("state:verified");
             log("paired USB host connected");
         }
+        if stalled(&text) {
+            log("state:recovering");
+            log("blocked USB IN write; releasing interface before waiting for exit");
+            break;
+        }
         if let Some(status) = lease.endpoint.as_mut().unwrap().try_wait()? {
             if !status.success() {
                 output(&mut reader, &mut text)?;
@@ -320,7 +338,7 @@ fn session(
     log(&format!("{stage:?} interface released"));
     // Drain final diagnostics even if the endpoint exited between polls.
     output(&mut reader, &mut text)?;
-    if text.lines().any(|line| line == "tx-stall") {
+    if stalled(&text) {
         log("USB IN stalled; re-enumerating with bounded retries");
         return Ok(false);
     }

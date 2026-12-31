@@ -2,7 +2,7 @@
 
 ### ceigt USB compatibility build
 
-`0.4.1-usb.2`: after authentication in Always mode, a single outstanding
+`0.4.1-usb.3`: after authentication in post-boot Always mode, a single outstanding
 USB IN write blocked for 12 seconds ends that session. Idle reads are not
 failures. Recovery uses the existing guarded teardown, cooldown and three-attempt
 limit. Commands and transfers are never replayed: reopen the shell and check
